@@ -1,0 +1,345 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== ENUMS ====================
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN_OPD
+  KEPALA_OPD
+  KEPALA_BIDANG
+  KEPALA_SEKSI
+  STAFF
+  ARSIPARIS
+  AUDITOR
+}
+
+enum JenisNaskah {
+  // Naskah Arahan
+  PERATURAN_DAERAH
+  PERATURAN_KEPALA_DAERAH
+  PERATURAN_BERSAMA
+  INSTRUKSI
+  SURAT_EDARAN
+  SOP
+  // Naskah Korespondensi
+  SURAT_DINAS
+  NOTA_DINAS
+  MEMORANDUM
+  SURAT_UNDANGAN
+  SURAT_KETERANGAN
+  SURAT_PERINTAH
+  SURAT_TUGAS
+  // Naskah Khusus
+  SURAT_KUASA
+  BERITA_ACARA
+  SKMT
+  SURAT_IZIN
+  PERJANJIAN
+  LAPORAN
+  TELAAHAN_STAF
+  PENGUMUMAN
+}
+
+enum KategoriNaskah {
+  ARAHAN
+  KORESPONDENSI
+  KHUSUS
+}
+
+enum TingkatUrgensi {
+  BIASA
+  SEGERA
+  SANGAT_SEGERA
+}
+
+enum TingkatKeamanan {
+  BIASA
+  TERBATAS
+  RAHASIA
+  SANGAT_RAHASIA
+}
+
+enum SifatSurat {
+  INTERNAL
+  EKSTERNAL
+}
+
+enum StatusDokumen {
+  DRAFT
+  MENUNGGU_PARAF
+  MENUNGGU_TANDA_TANGAN
+  MENUNGGU_PENOMORAN
+  TERKIRIM
+  DITERIMA
+  DISPOSISI
+  PROSES
+  SELESAI
+  ARSIP
+}
+
+enum StatusDisposisi {
+  BELUM_DIBACA
+  SUDAH_DIBACA
+  DIPROSES
+  SELESAI
+  DITERUSKAN
+}
+
+enum JenisTTE {
+  TERSERTIFIKASI
+  TIDAK_TERSERTIFIKASI
+}
+
+enum NasibAkhirArsip {
+  PERMANEN
+  MUSNAH
+}
+
+// ==================== MODELS ====================
+
+model User {
+  id              String    @id @default(uuid())
+  nip             String    @unique
+  email           String    @unique
+  password        String
+  nama            String
+  jabatan         String
+  pangkat         String?
+  golongan        String?
+  role            UserRole  @default(STAFF)
+  organizationId  String    @map("organization_id")
+  isActive        Boolean   @default(true) @map("is_active")
+  lastLogin       DateTime? @map("last_login")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  organization        Organization       @relation(fields: [organizationId], references: [id])
+  createdDocuments    Document[]         @relation("DocumentCreator")
+  signedDocuments     DocumentSignature[]
+  dispositionsFrom    Disposition[]      @relation("DispositionFrom")
+  dispositionsTo      Disposition[]      @relation("DispositionTo")
+  documentLogs        DocumentLog[]
+  refreshTokens       RefreshToken[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id          String   @id @default(uuid())
+  token       String   @unique
+  userId      String   @map("user_id")
+  expiresAt   DateTime @map("expires_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("refresh_tokens")
+}
+
+model Organization {
+  id          String  @id @default(uuid())
+  kodeOpd     String  @unique @map("kode_opd")
+  nama        String
+  singkatan   String?
+  alamat      String?
+  telepon     String?
+  email       String?
+  website     String?
+  logoUrl     String? @map("logo_url")
+  parentId    String? @map("parent_id")
+  level       Int     @default(1)
+  isActive    Boolean @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  parent      Organization?  @relation("OrgHierarchy", fields: [parentId], references: [id])
+  children    Organization[] @relation("OrgHierarchy")
+  users       User[]
+  documents   Document[]
+  letterNumbers LetterNumber[]
+
+  @@map("organizations")
+}
+
+model Classification {
+  id              String          @id @default(uuid())
+  kode            String          @unique
+  nama            String
+  deskripsi       String?
+  parentId        String?         @map("parent_id")
+  retensiAktif    Int             @default(2) @map("retensi_aktif")
+  retensiInaktif  Int             @default(5) @map("retensi_inaktif")
+  nasibAkhir      NasibAkhirArsip @default(MUSNAH) @map("nasib_akhir")
+  isActive        Boolean         @default(true) @map("is_active")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  parent    Classification?  @relation("ClassificationHierarchy", fields: [parentId], references: [id])
+  children  Classification[] @relation("ClassificationHierarchy")
+  documents Document[]
+
+  @@map("classifications")
+}
+
+model Document {
+  id                  String          @id @default(uuid())
+  nomorSurat          String?         @unique @map("nomor_surat")
+  jenisNaskah         JenisNaskah     @map("jenis_naskah")
+  kategoriNaskah      KategoriNaskah  @map("kategori_naskah")
+  perihal             String
+  tanggalSurat        DateTime        @map("tanggal_surat")
+  tanggalTerima       DateTime?       @map("tanggal_terima")
+  tingkatUrgensi      TingkatUrgensi  @default(BIASA) @map("tingkat_urgensi")
+  tingkatKeamanan     TingkatKeamanan @default(BIASA) @map("tingkat_keamanan")
+  sifatSurat          SifatSurat      @default(INTERNAL) @map("sifat_surat")
+  classificationId    String          @map("classification_id")
+  organizationId      String          @map("organization_id")
+  creatorId           String          @map("creator_id")
+  penandatanganId     String?         @map("penandatangan_id")
+  status              StatusDokumen   @default(DRAFT)
+  lampiranCount       Int             @default(0) @map("lampiran_count")
+  filePath            String?         @map("file_path")
+  fileSize            BigInt?         @map("file_size")
+  hashDokumen         String?         @map("hash_dokumen")
+  qrCode              String?         @map("qr_code")
+  tujuan              String?
+  tembusan            String[]        @default([])
+  isiSurat            String?         @map("isi_surat")
+  metadata            Json?
+  createdAt           DateTime        @default(now()) @map("created_at")
+  updatedAt           DateTime        @updatedAt @map("updated_at")
+  deletedAt           DateTime?       @map("deleted_at")
+
+  classification  Classification      @relation(fields: [classificationId], references: [id])
+  organization    Organization        @relation(fields: [organizationId], references: [id])
+  creator         User                @relation("DocumentCreator", fields: [creatorId], references: [id])
+  signatures      DocumentSignature[]
+  dispositions    Disposition[]
+  attachments     Attachment[]
+  logs            DocumentLog[]
+
+  @@index([nomorSurat])
+  @@index([organizationId, status])
+  @@index([tanggalSurat])
+  @@map("documents")
+}
+
+model DocumentSignature {
+  id            String    @id @default(uuid())
+  documentId    String    @map("document_id")
+  userId        String    @map("user_id")
+  jenisTte      JenisTTE  @map("jenis_tte")
+  level         String    // 'paraf' | 'tanda_tangan' | 'cap_dinas'
+  sertifikatId  String?   @map("sertifikat_id")
+  signatureData String?   @map("signature_data")
+  signedAt      DateTime  @default(now()) @map("signed_at")
+  ipAddress     String?   @map("ip_address")
+  metadata      Json?
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id])
+
+  @@map("document_signatures")
+}
+
+model Disposition {
+  id          String           @id @default(uuid())
+  documentId  String           @map("document_id")
+  fromUserId  String           @map("from_user_id")
+  toUserId    String           @map("to_user_id")
+  parentId    String?          @map("parent_id")
+  instruksi   String
+  catatan     String?
+  deadline    DateTime?
+  status      StatusDisposisi  @default(BELUM_DIBACA)
+  readAt      DateTime?        @map("read_at")
+  completedAt DateTime?        @map("completed_at")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  document Document      @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  fromUser User          @relation("DispositionFrom", fields: [fromUserId], references: [id])
+  toUser   User          @relation("DispositionTo", fields: [toUserId], references: [id])
+  parent   Disposition?  @relation("DispositionChain", fields: [parentId], references: [id])
+  children Disposition[] @relation("DispositionChain")
+
+  @@index([documentId, toUserId])
+  @@map("dispositions")
+}
+
+model Attachment {
+  id          String   @id @default(uuid())
+  documentId  String   @map("document_id")
+  nama        String
+  filePath    String   @map("file_path")
+  fileSize    BigInt   @map("file_size")
+  mimeType    String   @map("mime_type")
+  hashFile    String?  @map("hash_file")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@map("attachments")
+}
+
+model DocumentLog {
+  id          String   @id @default(uuid())
+  documentId  String   @map("document_id")
+  userId      String   @map("user_id")
+  action      String
+  detail      String?
+  ipAddress   String?  @map("ip_address")
+  userAgent   String?  @map("user_agent")
+  timestamp   DateTime @default(now())
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id])
+
+  @@index([documentId, timestamp])
+  @@map("document_logs")
+}
+
+model LetterNumber {
+  id              String   @id @default(uuid())
+  organizationId  String   @map("organization_id")
+  tahun           Int
+  nomorTerakhir   Int      @default(0) @map("nomor_terakhir")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, tahun])
+  @@map("letter_numbers")
+}
+
+model DocumentTemplate {
+  id            String        @id @default(uuid())
+  jenisNaskah   JenisNaskah   @map("jenis_naskah")
+  namaTemplate  String        @map("nama_template")
+  kopSurat      Json?         @map("kop_surat")
+  formatBody    Json?         @map("format_body")
+  formatFooter  Json?         @map("format_footer")
+  isActive      Boolean       @default(true) @map("is_active")
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  @@map("document_templates")
+}
+
+model DispositionTemplate {
+  id        String   @id @default(uuid())
+  nama      String
+  instruksi String
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("disposition_templates")
+}
